@@ -45,20 +45,9 @@
             <option value="tournament">トーナメント戦</option>
             <option value="league">リーグ戦（総当たり）</option>
             <option value="swiss">スイスドロー</option>
-            <!-- formatSelect の中に追加 -->
-<option value="double_elim">ダブルエリミネーション</option>
+            <option value="double_elim">ダブルエリミネーション</option>
           </select>
         </label>
-        <div id="doubleElimConfig" class="grid-2 hidden">
-        <label class="field" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 8px;">
-          <input type="checkbox" id="enableBracketReset" checked />
-          <span>グランドファイナルでルーザーズ側勝利時にリセット戦を行う</span>
-        </label>
-        <div class="field">
-          <span>ルール説明</span>
-          <div class="hint-box">ウィナーズ側がGF1で勝てば即優勝。ルーザーズ側がGF1で勝つとリセット戦（GF2）が発生します。</div>
-        </div>
-      </div>
 
         <label class="field">
           <span>勝敗の記録方式</span>
@@ -88,6 +77,17 @@
         </div>
       </div>
 
+      <div id="doubleElimConfig" class="grid-2 hidden">
+        <label class="field" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 8px;">
+          <input type="checkbox" id="enableBracketReset" checked />
+          <span>グランドファイナルでルーザーズ側勝利時にリセット戦を行う</span>
+        </label>
+        <div class="field">
+          <span>ルール説明</span>
+          <div class="hint-box">ウィナーズ側がGF1で勝てば即優勝。ルーザーズ側がGF1で勝つとリセット戦（GF2）が発生します。</div>
+        </div>
+      </div>
+
       <div id="pointsConfig" class="grid-3 hidden">
         <label class="field">
           <span>勝ち点（勝利）</span>
@@ -109,6 +109,11 @@
         <span>シード順を初期配置に反映する（上から順、または `1: 名前` 形式で指定可能）</span>
       </label>
       <textarea id="participantsInput" rows="6" placeholder="1: プレイヤーA&#10;2: プレイヤーB&#10;プレイヤーC&#10;プレイヤーD"></textarea>
+
+      <div class="button-row">
+        <button id="shuffleBtn" class="btn secondary">順番をシャッフル</button>
+        <button id="generateBtn" class="btn primary">対戦表を生成する</button>
+      </div>
     </section>
 
     <!-- 結果・対戦表表示エリア -->
@@ -120,8 +125,9 @@
 
       <!-- トーナメント表示用 -->
       <div id="tournamentView" class="bracket-container hidden"></div>
-      <!-- tournamentView の下あたりに追加 -->
-<div id="doubleElimView" class="double-elim-container hidden"></div>
+
+      <!-- ダブルエリミネーション表示用 -->
+      <div id="doubleElimView" class="double-elim-container hidden"></div>
 
       <!-- リーグ・スイス表示用 -->
       <div id="standingsModeView" class="league-container hidden">
