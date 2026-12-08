@@ -117,8 +117,7 @@ function bindEvents() {
       state.tournamentRounds = [];
       state.standingsMatches = [];
       state.swissCurrentRound = 0;
-      state.doubleElim = null;
-    
+      // ← ここで null に戻しているので消えてしまう
     }
     saveToStorage();
     renderBoard();
@@ -737,6 +736,74 @@ function loadFromStorage() {
   } catch {
     // 無視
   }
+}
+function buildTournament(names) {
+  const useSeedOrder = Boolean(state.config.useSeedOrder);
+  const orderedSource = useSeedOrder
+    ? parseParticipantsWithSeed(names.join("\n"))
+    : [...names];
+
+  let size = 2;
+  while (size < orderedSource.length) {
+    size *= 2;
+  }
+
+  const slots = arrangeSeededSlots(names, size, useSeedOrder);
+  const totalRounds = Math.log2(size);
+  const rounds = [];
+
+  // 1回戦を生成
+  const round1 = [];
+  for (let i = 0; i < slots.length; i += 2) {
+    const p1 = slots[i];
+    const p2 = slots[i + 1];
+    let winner = null;
+    if (p1 === "BYE" && p2 !== "BYE") winner = p2;
+    if (p2 === "BYE" && p1 !== "BYE") winner = p1;
+
+    round1.push({
+      id: `r1-m${i / 2 + 1}`,
+      p1,
+      p2,
+      s1: "",
+      s2: "",
+      winner,
+      memo: winner ? "不戦勝（BYE）" : "",
+    });
+  }
+  rounds.push(round1);
+
+  // 2回戦以降（決勝まで）を生成
+  for (let r = 2; r <= totalRounds; r++) {
+    const prevMatches = rounds[r - 2];
+    const currentMatches = [];
+    for (let m = 0; m < prevMatches.length; m += 2) {
+      currentMatches.push({
+        id: `r${r}-m${m / 2 + 1}`,
+        p1: "未定",
+        p2: "未定",
+        s1: "",
+        s2: "",
+        winner: null,
+        memo: "",
+      });
+    }
+    rounds.push(currentMatches);
+  }
+
+  // 1回戦で BYE 勝ちが決まっている選手を2回戦へ反映
+  round1.forEach((match, idx) => {
+    if (match.winner && rounds[1]) {
+      const nextMatch = rounds[1][Math.floor(idx / 2)];
+      if (idx % 2 === 0) {
+        nextMatch.p1 = match.winner;
+      } else {
+        nextMatch.p2 = match.winner;
+      }
+    }
+  });
+
+  return rounds;
 }
 // --- ダブルエリミネーション ---
 function buildDoubleElimination(names) {
