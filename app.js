@@ -1079,6 +1079,7 @@ function arrangeSeededSlots(names, size, useSeedOrder) {
     ? parseParticipantsWithSeed(names.join("\n"))
     : [...names];
 
+  // シード順（0始まり）で並べる（足りない枠は後ろに配置＝上位シードがBYEを得やすい）
   const seeded = [];
   for (let i = 0; i < size; i++) {
     seeded.push(orderedNames[i] || "BYE");
