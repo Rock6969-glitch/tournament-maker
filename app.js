@@ -260,6 +260,7 @@ function updateHeader() {
 
 // トーナメント生成
 // トーナメント枠（size = 2^n）に対して、同率シード分散＋上位BYE優先で配置する
+// トーナメント枠（size = 2^n）に対して、同率シード分散＋上位BYE優先で配置する
 function arrangeSeededSlots(names, size, useSeedOrder) {
   const orderedNames = useSeedOrder
     ? parseParticipantsWithSeed(names.join("\n"))
@@ -283,13 +284,13 @@ function arrangeSeededSlots(names, size, useSeedOrder) {
   for (let i = 0; i < seedSlotIndices.length && byesAssigned < byeCount; i++) {
     const seedSlot = seedSlotIndices[i];
     const partnerSlot = seedSlot % 2 === 0 ? seedSlot + 1 : seedSlot - 1;
-    if (slots[partnerSlot] === null && !seedSlotIndices.slice(0, placedCount).includes(partnerSlot)) {
+    if (slots[partnerSlot] === null) {
       slots[partnerSlot] = "BYE";
       byesAssigned++;
     }
   }
 
-  // まだ BYE が余っていれば、空き枠の後ろの方から BYE を入れる
+  // まだ BYE が余っていれば、後ろの空き枠から BYE を入れる
   for (let idx = size - 1; idx >= 0 && byesAssigned < byeCount; idx--) {
     if (slots[idx] === null) {
       slots[idx] = "BYE";
@@ -306,7 +307,7 @@ function arrangeSeededSlots(names, size, useSeedOrder) {
     }
   }
 
-  // 万が一あふれた空き枠があれば残りの参加者または BYE で埋める
+  // 残りの空き枠があれば残りの参加者または BYE で埋める
   for (let idx = 0; idx < size; idx++) {
     if (slots[idx] === null) {
       slots[idx] = nameIdx < placedCount ? orderedNames[nameIdx++] : "BYE";
