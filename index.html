@@ -45,6 +45,8 @@
             <option value="tournament">トーナメント戦</option>
             <option value="league">リーグ戦（総当たり）</option>
             <option value="swiss">スイスドロー</option>
+            <!-- formatSelect の中に追加 -->
+<option value="double_elim">ダブルエリミネーション</option>
           </select>
         </label>
 
@@ -109,6 +111,8 @@
 
       <!-- トーナメント表示用 -->
       <div id="tournamentView" class="bracket-container hidden"></div>
+      <!-- tournamentView の下あたりに追加 -->
+<div id="doubleElimView" class="double-elim-container hidden"></div>
 
       <!-- リーグ・スイス表示用 -->
       <div id="standingsModeView" class="league-container hidden">

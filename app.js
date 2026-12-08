@@ -1,21 +1,23 @@
 const STORAGE_KEY = "universal_tournament_state_v2";
 
-let state = {
+ let state = {
   config: {
     tournamentName: "",
     gameName: "",
-    format: "tournament", // "tournament" | "league" | "swiss"
+    format: "tournament", // "tournament" | "league" | "swiss" | "double_elim"
     recordMode: "winner_only", // "winner_only" | "score"
     allowDraw: false,
     winPoints: 3,
     drawPoints: 1,
     lossPoints: 0,
     swissRoundsCount: 3,
+    useSeedOrder: true, // ← ここを追加
   },
   entrants: [],
   tournamentRounds: [],
-  standingsMatches: [], // リーグ戦・スイスドローの試合一覧
+  standingsMatches: [],
   swissCurrentRound: 0,
+  doubleElim: null,
 };
 
 const el = {
@@ -46,6 +48,7 @@ const el = {
   exportJsonBtn: document.getElementById("exportJsonBtn"),
   importJsonInput: document.getElementById("importJsonInput"),
   resetAllBtn: document.getElementById("resetAllBtn"),
+  useSeedOrder: document.getElementById("useSeedOrder"), // ← ここを追加
 };
 
 init();
@@ -67,6 +70,8 @@ function bindEvents() {
 
   el.participantsInput.addEventListener("input", () => {
     updateSwissHint();
+    state.entrants = parseParticipants(el.participantsInput.value);
+    saveToStorage();
   });
 
   el.shuffleBtn.addEventListener("click", () => {
@@ -92,17 +97,25 @@ function bindEvents() {
       state.tournamentRounds = buildTournament(names);
       state.standingsMatches = [];
       state.swissCurrentRound = 0;
+      state.doubleElim = null;
     } else if (state.config.format === "league") {
       state.standingsMatches = buildLeague(names);
       state.tournamentRounds = [];
       state.swissCurrentRound = 0;
+      state.doubleElim = null;
     } else if (state.config.format === "swiss") {
       state.tournamentRounds = [];
       state.standingsMatches = [];
       state.swissCurrentRound = 1;
       state.standingsMatches = buildSwissRound(names, 1, []);
+      state.doubleElim = null;
+    } else if (state.config.format === "double_elim") {
+      state.doubleElim = buildDoubleElimination(names);
+      state.tournamentRounds = [];
+      state.standingsMatches = [];
+      state.swissCurrentRound = 0;
+      state.doubleElim = null;
     }
-
     saveToStorage();
     renderBoard();
   });
@@ -205,6 +218,7 @@ function readConfigFromForm() {
     drawPoints: Number(el.drawPoints.value) || 0,
     lossPoints: Number(el.lossPoints.value) || 0,
     swissRoundsCount: Math.max(1, Number(el.swissRoundsCount.value) || 3),
+    useSeedOrder: Boolean(el.useSeedOrder && el.useSeedOrder.checked), // ← ここを追加
   };
 }
 
@@ -219,6 +233,9 @@ function syncFormFromState() {
   el.lossPoints.value = state.config.lossPoints;
   el.swissRoundsCount.value = state.config.swissRoundsCount || 3;
   el.participantsInput.value = state.entrants.join("\n");
+  if (el.useSeedOrder) {
+    el.useSeedOrder.checked = state.config.useSeedOrder !== false; // ← ここを追加
+  }
   toggleFormatOptions();
   updateHeader();
 }
@@ -235,8 +252,7 @@ function buildTournament(names) {
   let size = 1;
   while (size < names.length) size *= 2;
 
-  const slots = [...names];
-  while (slots.length < size) slots.push("BYE");
+  const slots = arrangeSeededSlots(names, size, state.config.useSeedOrder !== false);
 
   const rounds = [];
   let current = [];
@@ -359,18 +375,30 @@ function renderBoard() {
   updateHeader();
   el.boardSection.classList.remove("hidden");
 
+  const tournamentView = document.getElementById("tournamentView");
+  const doubleElimView = document.getElementById("doubleElimView");
+
   if (state.config.format === "tournament") {
     el.boardTitle.textContent = "トーナメント表";
-    el.tournamentView.classList.remove("hidden");
+    tournamentView.classList.remove("hidden");
+    doubleElimView.classList.add("hidden");
     el.standingsModeView.classList.add("hidden");
     el.nextSwissRoundBtn.classList.add("hidden");
     renderTournament();
+  } else if (state.config.format === "double_elim") {
+    el.boardTitle.textContent = "ダブルエリミネーション";
+    tournamentView.classList.add("hidden");
+    doubleElimView.classList.remove("hidden");
+    el.standingsModeView.classList.add("hidden");
+    el.nextSwissRoundBtn.classList.add("hidden");
+    renderDoubleElimination();
   } else {
     el.boardTitle.textContent =
       state.config.format === "swiss"
         ? `スイスドロー（第${state.swissCurrentRound} / ${state.config.swissRoundsCount}ラウンド）`
         : "リーグ戦（総当たり）";
-    el.tournamentView.classList.add("hidden");
+    tournamentView.classList.add("hidden");
+    doubleElimView.classList.add("hidden");
     el.standingsModeView.classList.remove("hidden");
     el.nextSwissRoundBtn.classList.toggle("hidden", state.config.format !== "swiss");
     renderStandingsMode();
@@ -679,4 +707,333 @@ function loadFromStorage() {
   } catch {
     // 無視
   }
+}
+// --- ダブルエリミネーション ---
+function buildDoubleElimination(names) {
+  let size = 4;
+  while (size < names.length) size *= 2;
+
+  const slots = arrangeSeededSlots(names, size, state.config.useSeedOrder !== false);
+
+  const winners = [];
+  let wrCurrent = [];
+  for (let i = 0; i < slots.length; i += 2) {
+    const p1 = slots[i];
+    const p2 = slots[i + 1];
+    let winner = null;
+    let loser = null;
+    if (p1 === "BYE" && p2 !== "BYE") {
+      winner = p2;
+      loser = "BYE";
+    } else if (p2 === "BYE" && p1 !== "BYE") {
+      winner = p1;
+      loser = "BYE";
+    }
+    wrCurrent.push({ p1, p2, s1: "", s2: "", winner, loser, memo: "" });
+  }
+  winners.push(wrCurrent);
+
+  while (wrCurrent.length > 1) {
+    const next = [];
+    for (let i = 0; i < wrCurrent.length; i += 2) {
+      next.push({
+        p1: wrCurrent[i].winner || "未定",
+        p2: wrCurrent[i + 1].winner || "未定",
+        s1: "",
+        s2: "",
+        winner: null,
+        loser: null,
+        memo: "",
+      });
+    }
+    winners.push(next);
+    wrCurrent = next;
+  }
+
+  const wRounds = winners.length;
+  const lRoundsCount = Math.max(1, (wRounds - 1) * 2);
+  const losers = [];
+
+  for (let r = 0; r < lRoundsCount; r++) {
+    const matchCount = Math.max(1, Math.floor(size / 4 / Math.pow(2, Math.floor(r / 2))));
+    const roundMatches = [];
+    for (let m = 0; m < matchCount; m++) {
+      roundMatches.push({
+        p1: "未定",
+        p2: "未定",
+        s1: "",
+        s2: "",
+        winner: null,
+        loser: null,
+        memo: "",
+      });
+    }
+    losers.push(roundMatches);
+  }
+
+  winners[0].forEach((m, idx) => {
+    if (m.loser === "BYE" && losers[0]) {
+      const targetMatch = losers[0][Math.floor(idx / 2)];
+      if (targetMatch) {
+        if (idx % 2 === 0) targetMatch.p1 = "BYE";
+        else targetMatch.p2 = "BYE";
+      }
+    }
+  });
+
+  const grandFinal = {
+    p1: winners[wRounds - 1][0].winner || "未定",
+    p2: "未定",
+    s1: "",
+    s2: "",
+    winner: null,
+    memo: "",
+  };
+
+  return { winners, losers, grandFinal };
+}
+
+function renderDoubleElimination() {
+  const container = document.getElementById("doubleElimView");
+  container.innerHTML = "";
+  const de = state.doubleElim;
+  if (!de) return;
+
+  const wTitle = document.createElement("h3");
+  wTitle.className = "de-section-title";
+  wTitle.textContent = "ウィナーズブラケット（勝者側）";
+  container.appendChild(wTitle);
+
+  const wRow = document.createElement("div");
+  wRow.className = "de-rounds-row";
+  de.winners.forEach((matches, rIdx) => {
+    wRow.appendChild(
+      createDeRoundColumn(
+        rIdx === de.winners.length - 1 ? "ウィナーズ決勝" : `WR${rIdx + 1}`,
+        matches,
+        (mIdx, sideKey) => handleDeSelect("winners", rIdx, mIdx, sideKey)
+      )
+    );
+  });
+  container.appendChild(wRow);
+
+  const lTitle = document.createElement("h3");
+  lTitle.className = "de-section-title losers";
+  lTitle.textContent = "ルーザーズブラケット（敗者復活側）";
+  container.appendChild(lTitle);
+
+  const lRow = document.createElement("div");
+  lRow.className = "de-rounds-row";
+  de.losers.forEach((matches, rIdx) => {
+    lRow.appendChild(
+      createDeRoundColumn(
+        rIdx === de.losers.length - 1 ? "ルーザーズ決勝" : `LR${rIdx + 1}`,
+        matches,
+        (mIdx, sideKey) => handleDeSelect("losers", rIdx, mIdx, sideKey)
+      )
+    );
+  });
+  container.appendChild(lRow);
+
+  const gfTitle = document.createElement("h3");
+  gfTitle.className = "de-section-title gf";
+  gfTitle.textContent = "グランドファイナル（総合決勝）";
+  container.appendChild(gfTitle);
+
+  const gfRow = document.createElement("div");
+  gfRow.className = "de-rounds-row";
+  gfRow.appendChild(
+    createDeRoundColumn("Grand Final", [de.grandFinal], (_mIdx, sideKey) =>
+      handleGfSelect(sideKey)
+    )
+  );
+  container.appendChild(gfRow);
+}
+
+function createDeRoundColumn(titleText, matches, onSelectSide) {
+  const col = document.createElement("div");
+  col.className = "round-col";
+
+  const h3 = document.createElement("h3");
+  h3.textContent = titleText;
+  col.appendChild(h3);
+
+  matches.forEach((m, mIdx) => {
+    const card = document.createElement("div");
+    card.className = "match-card";
+
+    const meta = document.createElement("div");
+    meta.className = "match-meta";
+    meta.innerHTML = `<span>#${mIdx + 1}</span><span class="de-badge">${m.winner ? "終了" : "進行中"}</span>`;
+    card.appendChild(meta);
+
+    ["p1", "p2"].forEach((key) => {
+      const name = m[key];
+      const row = document.createElement("div");
+      row.className = "slot-row";
+      if (m.winner === name && name !== "BYE" && name !== "未定") {
+        row.classList.add("winner");
+      }
+
+      const label = document.createElement("span");
+      label.textContent = name;
+      row.appendChild(label);
+
+      row.addEventListener("click", () => {
+        if (name === "BYE" || name === "未定") return;
+        onSelectSide(mIdx, key);
+      });
+
+      card.appendChild(row);
+    });
+
+    const memoInput = document.createElement("input");
+    memoInput.type = "text";
+    memoInput.className = "memo-input";
+    memoInput.placeholder = "メモ";
+    memoInput.value = m.memo || "";
+    memoInput.addEventListener("change", () => {
+      m.memo = memoInput.value;
+      saveToStorage();
+    });
+    card.appendChild(memoInput);
+
+    col.appendChild(card);
+  });
+
+  return col;
+}
+
+function handleDeSelect(bracketType, rIdx, mIdx, sideKey) {
+  const de = state.doubleElim;
+  const match =
+    bracketType === "winners" ? de.winners[rIdx][mIdx] : de.losers[rIdx][mIdx];
+
+  const winnerName = match[sideKey];
+  const loserName = sideKey === "p1" ? match.p2 : match.p1;
+  match.winner = winnerName;
+  match.loser = loserName;
+
+  if (bracketType === "winners") {
+    if (rIdx + 1 < de.winners.length) {
+      const nextMatch = de.winners[rIdx + 1][Math.floor(mIdx / 2)];
+      if (mIdx % 2 === 0) nextMatch.p1 = winnerName;
+      else nextMatch.p2 = winnerName;
+      nextMatch.winner = null;
+    } else {
+      de.grandFinal.p1 = winnerName;
+      de.grandFinal.winner = null;
+    }
+
+    if (loserName && loserName !== "BYE" && loserName !== "未定" && de.losers.length > 0) {
+      const targetLRoundIdx = Math.min(de.losers.length - 1, rIdx === 0 ? 0 : rIdx * 2 - 1);
+      const lMatches = de.losers[targetLRoundIdx];
+      const targetMatch = lMatches[mIdx % lMatches.length];
+      if (targetMatch) {
+        if (targetMatch.p1 === "未定" || targetMatch.p1 === "BYE") {
+          targetMatch.p1 = loserName;
+        } else {
+          targetMatch.p2 = loserName;
+        }
+        targetMatch.winner = null;
+      }
+    }
+  } else {
+    if (rIdx + 1 < de.losers.length) {
+      const nextMatch = de.losers[rIdx + 1][Math.floor(mIdx / 2)];
+      if (mIdx % 2 === 0) nextMatch.p1 = winnerName;
+      else nextMatch.p2 = winnerName;
+      nextMatch.winner = null;
+    } else {
+      de.grandFinal.p2 = winnerName;
+      de.grandFinal.winner = null;
+    }
+  }
+
+  saveToStorage();
+  renderDoubleElimination();
+}
+
+function handleGfSelect(sideKey) {
+  const gf = state.doubleElim.grandFinal;
+  const winnerName = gf[sideKey];
+  if (!winnerName || winnerName === "未定" || winnerName === "BYE") return;
+  gf.winner = winnerName;
+  saveToStorage();
+  renderDoubleElimination();
+}
+// --- シード解析・初期配置 ---
+function parseParticipantsWithSeed(text) {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const parsed = lines.map((line, index) => {
+    const match = line.match(/^(\d+)\s*[:：.\s]\s*(.+)$/);
+    if (match) {
+      return {
+        name: match[2].trim(),
+        explicitSeed: Number(match[1]),
+        orderIndex: index,
+      };
+    }
+    return {
+      name: line,
+      explicitSeed: null,
+      orderIndex: index,
+    };
+  });
+
+  parsed.sort((a, b) => {
+    if (a.explicitSeed !== null && b.explicitSeed !== null) {
+      if (a.explicitSeed !== b.explicitSeed) return a.explicitSeed - b.explicitSeed;
+    } else if (a.explicitSeed !== null) {
+      return -1;
+    } else if (b.explicitSeed !== null) {
+      return 1;
+    }
+    return a.orderIndex - b.orderIndex;
+  });
+
+  return parsed.map((item) => item.name);
+}
+
+function arrangeSeededSlots(names, size, useSeedOrder) {
+  const orderedNames = useSeedOrder
+    ? parseParticipantsWithSeed(names.join("\n"))
+    : [...names];
+
+  const seeded = [];
+  for (let i = 0; i < size; i++) {
+    seeded.push(orderedNames[i] || "BYE");
+  }
+
+  if (!useSeedOrder) {
+    return seeded;
+  }
+
+  const orderIndices = buildBracketSeedOrder(size);
+  const slots = new Array(size).fill("BYE");
+  for (let i = 0; i < size; i++) {
+    slots[orderIndices[i]] = seeded[i];
+  }
+  return slots;
+}
+
+function buildBracketSeedOrder(size) {
+  if (size === 1) return [0];
+  let order = [0, 1];
+  let currentSize = 2;
+  while (currentSize < size) {
+    const nextSize = currentSize * 2;
+    const nextOrder = [];
+    for (let i = 0; i < order.length; i++) {
+      nextOrder.push(order[i]);
+      nextOrder.push(nextSize - 1 - order[i]);
+    }
+    order = nextOrder;
+    currentSize = nextSize;
+  }
+  return order;
 }
