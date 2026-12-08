@@ -37,7 +37,7 @@ body {
 }
 
 .container {
-  max-width: 1200px;
+  max-width: 1280px;
   margin: 24px auto;
   padding: 0 16px;
 }
@@ -77,6 +77,16 @@ body {
   gap: 4px;
   font-size: 13px;
   font-weight: 600;
+}
+
+.hint-box {
+  background: #f9fafb;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #475569;
 }
 
 input[type="text"],
@@ -145,30 +155,55 @@ textarea {
   margin-bottom: 16px;
 }
 
-/* トーナメント表 */
+/* トーナメント表＋ブラケット線 */
 .bracket-container {
   display: flex;
-  gap: 28px;
+  gap: 48px;
   overflow-x: auto;
-  padding-bottom: 12px;
+  padding: 12px 8px 20px;
+  align-items: flex-start;
 }
 
 .round-col {
-  min-width: 240px;
+  min-width: 250px;
+  position: relative;
 }
 
 .round-col h3 {
   font-size: 15px;
-  margin: 0 0 12px;
+  margin: 0 0 14px;
   color: #374151;
 }
 
 .match-card {
+  position: relative;
   border: 1px solid #d1d5db;
   border-radius: 8px;
   padding: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
   background: #f9fafb;
+}
+
+/* 次の回戦へつなぐ横線 */
+.round-col:not(:last-child) .match-card::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -25px;
+  width: 24px;
+  height: 2px;
+  background: #94a3b8;
+}
+
+/* 2試合ペアをまとめる縦線（偶数インデックスのカードに付与） */
+.round-col:not(:last-child) .match-card.pair-top::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -25px;
+  width: 2px;
+  height: calc(100% + 18px);
+  background: #94a3b8;
 }
 
 .match-meta {
@@ -209,7 +244,23 @@ textarea {
   text-align: center;
 }
 
-/* リーグ戦 */
+.memo-input {
+  margin-top: 6px;
+  padding: 5px 8px !important;
+  font-size: 12px !important;
+  background: #fff;
+}
+
+/* リーグ・スイス戦 */
+.standings-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
 .table-wrap {
   overflow-x: auto;
   margin-bottom: 24px;
@@ -236,9 +287,18 @@ td:nth-child(2) {
   font-weight: 600;
 }
 
+.round-section-title {
+  grid-column: 1 / -1;
+  margin: 12px 0 4px;
+  font-size: 15px;
+  color: #334155;
+  border-left: 4px solid #2563eb;
+  padding-left: 8px;
+}
+
 .league-matches {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
   gap: 12px;
 }
 
@@ -272,7 +332,7 @@ td:nth-child(2) {
 }
 
 @media print {
-  .settings-panel, .header-actions, .board-header button {
+  .settings-panel, .header-actions, .board-header button, #nextSwissRoundBtn {
     display: none !important;
   }
 }

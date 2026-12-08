@@ -10,7 +10,7 @@
   <header class="app-header">
     <div>
       <h1 id="displayTournamentTitle">汎用対戦表メーカー</h1>
-      <p id="displayGameTitle" class="subtitle">あらゆるゲームに対応したトーナメント・リーグ表</p>
+      <p id="displayGameTitle" class="subtitle">あらゆるゲームに対応したトーナメント・リーグ・スイスドロー表</p>
     </div>
     <div class="header-actions">
       <button id="exportJsonBtn" class="btn secondary">JSON保存</button>
@@ -34,7 +34,7 @@
         </label>
         <label class="field">
           <span>ゲームタイトル / 種目</span>
-          <input type="text" id="gameName" placeholder="例：格ゲー / カード / フットサル" />
+          <input type="text" id="gameName" placeholder="例：TCG / 格ゲー / ボードゲーム" />
         </label>
       </div>
 
@@ -44,6 +44,7 @@
           <select id="formatSelect">
             <option value="tournament">トーナメント戦</option>
             <option value="league">リーグ戦（総当たり）</option>
+            <option value="swiss">スイスドロー</option>
           </select>
         </label>
 
@@ -56,7 +57,7 @@
         </label>
 
         <label class="field">
-          <span>引き分け（リーグ戦用）</span>
+          <span>引き分け（リーグ・スイス用）</span>
           <select id="allowDrawSelect">
             <option value="false">なし</option>
             <option value="true">あり</option>
@@ -64,7 +65,18 @@
         </label>
       </div>
 
-      <div id="leaguePointsConfig" class="grid-3 hidden">
+      <div id="swissRoundsConfig" class="grid-2 hidden">
+        <label class="field">
+          <span>スイスドローのラウンド数</span>
+          <input type="number" id="swissRoundsCount" min="1" max="15" value="3" />
+        </label>
+        <div class="field">
+          <span>ラウンド進行の目安</span>
+          <div class="hint-box" id="swissHintText">参加者数に応じた推奨ラウンド数を自動計算します</div>
+        </div>
+      </div>
+
+      <div id="pointsConfig" class="grid-3 hidden">
         <label class="field">
           <span>勝ち点（勝利）</span>
           <input type="number" id="winPoints" value="3" />
@@ -98,9 +110,12 @@
       <!-- トーナメント表示用 -->
       <div id="tournamentView" class="bracket-container hidden"></div>
 
-      <!-- リーグ戦表示用 -->
-      <div id="leagueView" class="league-container hidden">
-        <h3>順位表</h3>
+      <!-- リーグ・スイス表示用 -->
+      <div id="standingsModeView" class="league-container hidden">
+        <div class="standings-toolbar">
+          <h3>順位表</h3>
+          <button id="nextSwissRoundBtn" class="btn primary hidden">次のスイスラウンドを生成</button>
+        </div>
         <div class="table-wrap">
           <table id="standingsTable">
             <thead>
@@ -122,7 +137,7 @@
         </div>
 
         <h3>対戦カード一覧</h3>
-        <div id="leagueMatchesList" class="league-matches"></div>
+        <div id="matchesList" class="league-matches"></div>
       </div>
     </section>
   </main>

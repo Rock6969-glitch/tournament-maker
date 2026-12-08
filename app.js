@@ -1,22 +1,23 @@
-const STORAGE_KEY = "universal_tournament_state_v1";
+const STORAGE_KEY = "universal_tournament_state_v2";
 
 let state = {
   config: {
     tournamentName: "",
     gameName: "",
-    format: "tournament", // "tournament" | "league"
+    format: "tournament", // "tournament" | "league" | "swiss"
     recordMode: "winner_only", // "winner_only" | "score"
     allowDraw: false,
     winPoints: 3,
     drawPoints: 1,
     lossPoints: 0,
+    swissRoundsCount: 3,
   },
   entrants: [],
   tournamentRounds: [],
-  leagueMatches: [],
+  standingsMatches: [], // リーグ戦・スイスドローの試合一覧
+  swissCurrentRound: 0,
 };
 
-// DOM要素
 const el = {
   displayTournamentTitle: document.getElementById("displayTournamentTitle"),
   displayGameTitle: document.getElementById("displayGameTitle"),
@@ -25,7 +26,10 @@ const el = {
   formatSelect: document.getElementById("formatSelect"),
   recordModeSelect: document.getElementById("recordModeSelect"),
   allowDrawSelect: document.getElementById("allowDrawSelect"),
-  leaguePointsConfig: document.getElementById("leaguePointsConfig"),
+  swissRoundsConfig: document.getElementById("swissRoundsConfig"),
+  swissRoundsCount: document.getElementById("swissRoundsCount"),
+  swissHintText: document.getElementById("swissHintText"),
+  pointsConfig: document.getElementById("pointsConfig"),
   winPoints: document.getElementById("winPoints"),
   drawPoints: document.getElementById("drawPoints"),
   lossPoints: document.getElementById("lossPoints"),
@@ -35,21 +39,22 @@ const el = {
   boardSection: document.getElementById("boardSection"),
   boardTitle: document.getElementById("boardTitle"),
   tournamentView: document.getElementById("tournamentView"),
-  leagueView: document.getElementById("leagueView"),
+  standingsModeView: document.getElementById("standingsModeView"),
+  nextSwissRoundBtn: document.getElementById("nextSwissRoundBtn"),
   standingsBody: document.querySelector("#standingsTable tbody"),
-  leagueMatchesList: document.getElementById("leagueMatchesList"),
+  matchesList: document.getElementById("matchesList"),
   exportJsonBtn: document.getElementById("exportJsonBtn"),
   importJsonInput: document.getElementById("importJsonInput"),
   resetAllBtn: document.getElementById("resetAllBtn"),
 };
 
-// 初期化
 init();
 
 function init() {
   loadFromStorage();
   syncFormFromState();
   bindEvents();
+  updateSwissHint();
   if (state.entrants.length >= 2) {
     renderBoard();
   }
@@ -57,7 +62,11 @@ function init() {
 
 function bindEvents() {
   el.formatSelect.addEventListener("change", () => {
-    toggleLeagueConfig();
+    toggleFormatOptions();
+  });
+
+  el.participantsInput.addEventListener("input", () => {
+    updateSwissHint();
   });
 
   el.shuffleBtn.addEventListener("click", () => {
@@ -81,11 +90,47 @@ function bindEvents() {
 
     if (state.config.format === "tournament") {
       state.tournamentRounds = buildTournament(names);
-      state.leagueMatches = [];
-    } else {
-      state.leagueMatches = buildLeague(names);
+      state.standingsMatches = [];
+      state.swissCurrentRound = 0;
+    } else if (state.config.format === "league") {
+      state.standingsMatches = buildLeague(names);
       state.tournamentRounds = [];
+      state.swissCurrentRound = 0;
+    } else if (state.config.format === "swiss") {
+      state.tournamentRounds = [];
+      state.standingsMatches = [];
+      state.swissCurrentRound = 1;
+      state.standingsMatches = buildSwissRound(names, 1, []);
     }
+
+    saveToStorage();
+    renderBoard();
+  });
+
+  el.nextSwissRoundBtn.addEventListener("click", () => {
+    if (state.config.format !== "swiss") return;
+
+    const currentRoundMatches = state.standingsMatches.filter(
+      (m) => m.round === state.swissCurrentRound
+    );
+    const hasUnfinished = currentRoundMatches.some((m) => !m.result);
+    if (hasUnfinished) {
+      alert("現在のラウンドの勝敗をすべて確定してから次のラウンドを生成してください。");
+      return;
+    }
+
+    if (state.swissCurrentRound >= state.config.swissRoundsCount) {
+      alert("設定されたラウンド数に到達しています。");
+      return;
+    }
+
+    state.swissCurrentRound += 1;
+    const nextMatches = buildSwissRound(
+      state.entrants,
+      state.swissCurrentRound,
+      state.standingsMatches
+    );
+    state.standingsMatches.push(...nextMatches);
 
     saveToStorage();
     renderBoard();
@@ -132,9 +177,21 @@ function parseParticipants(text) {
     .filter(Boolean);
 }
 
-function toggleLeagueConfig() {
-  const isLeague = el.formatSelect.value === "league";
-  el.leaguePointsConfig.classList.toggle("hidden", !isLeague);
+function updateSwissHint() {
+  const count = parseParticipants(el.participantsInput.value).length;
+  if (count < 2) {
+    el.swissHintText.textContent = "参加者数に応じた推奨ラウンド数を自動計算します";
+    return;
+  }
+  const recommended = Math.max(1, Math.ceil(Math.log2(count)));
+  el.swissHintText.textContent = `${count}名参加の場合の推奨ラウンド数：${recommended}ラウンド`;
+}
+
+function toggleFormatOptions() {
+  const fmt = el.formatSelect.value;
+  const usesStandings = fmt === "league" || fmt === "swiss";
+  el.pointsConfig.classList.toggle("hidden", !usesStandings);
+  el.swissRoundsConfig.classList.toggle("hidden", fmt !== "swiss");
 }
 
 function readConfigFromForm() {
@@ -147,6 +204,7 @@ function readConfigFromForm() {
     winPoints: Number(el.winPoints.value) || 0,
     drawPoints: Number(el.drawPoints.value) || 0,
     lossPoints: Number(el.lossPoints.value) || 0,
+    swissRoundsCount: Math.max(1, Number(el.swissRoundsCount.value) || 3),
   };
 }
 
@@ -159,8 +217,9 @@ function syncFormFromState() {
   el.winPoints.value = state.config.winPoints;
   el.drawPoints.value = state.config.drawPoints;
   el.lossPoints.value = state.config.lossPoints;
+  el.swissRoundsCount.value = state.config.swissRoundsCount || 3;
   el.participantsInput.value = state.entrants.join("\n");
-  toggleLeagueConfig();
+  toggleFormatOptions();
   updateHeader();
 }
 
@@ -168,7 +227,7 @@ function updateHeader() {
   el.displayTournamentTitle.textContent = state.config.tournamentName || "汎用対戦表メーカー";
   el.displayGameTitle.textContent = state.config.gameName
     ? `ゲーム / 種目：${state.config.gameName}`
-    : "あらゆるゲームに対応したトーナメント・リーグ表";
+    : "あらゆるゲームに対応したトーナメント・リーグ・スイスドロー表";
 }
 
 // トーナメント生成
@@ -189,7 +248,7 @@ function buildTournament(names) {
     if (p1 === "BYE" && p2 !== "BYE") winner = p2;
     if (p2 === "BYE" && p1 !== "BYE") winner = p1;
 
-    current.push({ p1, p2, s1: "", s2: "", winner });
+    current.push({ p1, p2, s1: "", s2: "", winner, memo: "" });
   }
   rounds.push(current);
 
@@ -202,6 +261,7 @@ function buildTournament(names) {
         s1: "",
         s2: "",
         winner: null,
+        memo: "",
       });
     }
     rounds.push(next);
@@ -219,15 +279,80 @@ function buildLeague(names) {
     for (let j = i + 1; j < names.length; j++) {
       matches.push({
         id: id++,
+        round: 1,
         p1: names[i],
         p2: names[j],
         s1: "",
         s2: "",
-        result: null, // "p1" | "p2" | "draw" | null
+        result: null,
+        memo: "",
       });
     }
   }
   return matches;
+}
+
+// スイスドロー1ラウンド生成
+function buildSwissRound(names, roundNum, previousMatches) {
+  const statsMap = computeStats(names, previousMatches);
+  const ranked = Object.values(statsMap).sort((a, b) => {
+    if (b.pts !== a.pts) return b.pts - a.pts;
+    return b.gf - b.ga - (a.gf - a.ga);
+  });
+
+  const playedPairs = new Set();
+  previousMatches.forEach((m) => {
+    if (m.p1 !== "BYE" && m.p2 !== "BYE") {
+      playedPairs.add(`${m.p1}__${m.p2}`);
+      playedPairs.add(`${m.p2}__${m.p1}`);
+    }
+  });
+
+  const pool = ranked.map((r) => r.name);
+  const created = [];
+  let baseId = previousMatches.length + 1;
+
+  // 奇数人数の場合は下位から未BYEの人にBYE付与
+  if (pool.length % 2 === 1) {
+    const byeIdx = pool.findIndex((name) => {
+      return !previousMatches.some(
+        (m) => (m.p1 === name && m.p2 === "BYE") || (m.p2 === name && m.p1 === "BYE")
+      );
+    });
+    const chosenIdx = byeIdx >= 0 ? byeIdx : pool.length - 1;
+    const byePlayer = pool.splice(chosenIdx, 1)[0];
+    created.push({
+      id: baseId++,
+      round: roundNum,
+      p1: byePlayer,
+      p2: "BYE",
+      s1: "",
+      s2: "",
+      result: "p1",
+      memo: "不戦勝（BYE）",
+    });
+  }
+
+  while (pool.length >= 2) {
+    const p1 = pool.shift();
+    // まだ対戦していない相手を優先して探す
+    let oppIdx = pool.findIndex((cand) => !playedPairs.has(`${p1}__${cand}`));
+    if (oppIdx === -1) oppIdx = 0;
+    const p2 = pool.splice(oppIdx, 1)[0];
+
+    created.push({
+      id: baseId++,
+      round: roundNum,
+      p1,
+      p2,
+      s1: "",
+      s2: "",
+      result: null,
+      memo: "",
+    });
+  }
+
+  return created;
 }
 
 function renderBoard() {
@@ -237,13 +362,18 @@ function renderBoard() {
   if (state.config.format === "tournament") {
     el.boardTitle.textContent = "トーナメント表";
     el.tournamentView.classList.remove("hidden");
-    el.leagueView.classList.add("hidden");
+    el.standingsModeView.classList.add("hidden");
+    el.nextSwissRoundBtn.classList.add("hidden");
     renderTournament();
   } else {
-    el.boardTitle.textContent = "リーグ戦（総当たり）";
+    el.boardTitle.textContent =
+      state.config.format === "swiss"
+        ? `スイスドロー（第${state.swissCurrentRound} / ${state.config.swissRoundsCount}ラウンド）`
+        : "リーグ戦（総当たり）";
     el.tournamentView.classList.add("hidden");
-    el.leagueView.classList.remove("hidden");
-    renderLeague();
+    el.standingsModeView.classList.remove("hidden");
+    el.nextSwissRoundBtn.classList.toggle("hidden", state.config.format !== "swiss");
+    renderStandingsMode();
   }
 }
 
@@ -262,6 +392,9 @@ function renderTournament() {
     matches.forEach((m, mIdx) => {
       const card = document.createElement("div");
       card.className = "match-card";
+      if (mIdx % 2 === 0 && mIdx + 1 < matches.length) {
+        card.classList.add("pair-top");
+      }
 
       const meta = document.createElement("div");
       meta.className = "match-meta";
@@ -310,6 +443,17 @@ function renderTournament() {
         card.appendChild(row);
       });
 
+      const memoInput = document.createElement("input");
+      memoInput.type = "text";
+      memoInput.className = "memo-input";
+      memoInput.placeholder = "メモ（キャラ・デッキ・コートなど）";
+      memoInput.value = m.memo || "";
+      memoInput.addEventListener("change", () => {
+        m.memo = memoInput.value;
+        saveToStorage();
+      });
+      card.appendChild(memoInput);
+
       col.appendChild(card);
     });
 
@@ -336,98 +480,131 @@ function setTournamentWinner(rIdx, mIdx, winnerName) {
   renderTournament();
 }
 
-function renderLeague() {
+function renderStandingsMode() {
   const isScoreMode = state.config.recordMode === "score";
-  el.leagueMatchesList.innerHTML = "";
+  el.matchesList.innerHTML = "";
 
-  state.leagueMatches.forEach((m) => {
+  let lastRoundShown = null;
+
+  state.standingsMatches.forEach((m) => {
+    if (state.config.format === "swiss" && m.round !== lastRoundShown) {
+      lastRoundShown = m.round;
+      const rTitle = document.createElement("div");
+      rTitle.className = "round-section-title";
+      rTitle.textContent = `第${m.round}ラウンド`;
+      el.matchesList.appendChild(rTitle);
+    }
+
     const card = document.createElement("div");
     card.className = "league-match-card";
 
     const title = document.createElement("div");
-    title.innerHTML = `<strong>Match ${m.id}:</strong> ${m.p1} vs ${m.p2}`;
+    title.innerHTML = `<strong>#${m.id}:</strong> ${m.p1} vs ${m.p2}`;
     card.appendChild(title);
 
-    if (isScoreMode) {
-      const scoreRow = document.createElement("div");
-      scoreRow.style.marginTop = "8px";
-      scoreRow.style.display = "flex";
-      scoreRow.style.alignItems = "center";
-      scoreRow.style.gap = "8px";
+    if (m.p2 !== "BYE") {
+      if (isScoreMode) {
+        const scoreRow = document.createElement("div");
+        scoreRow.style.marginTop = "8px";
+        scoreRow.style.display = "flex";
+        scoreRow.style.alignItems = "center";
+        scoreRow.style.gap = "8px";
 
-      const in1 = document.createElement("input");
-      in1.type = "number";
-      in1.className = "score-input";
-      in1.value = m.s1;
+        const in1 = document.createElement("input");
+        in1.type = "number";
+        in1.className = "score-input";
+        in1.value = m.s1;
 
-      const in2 = document.createElement("input");
-      in2.type = "number";
-      in2.className = "score-input";
-      in2.value = m.s2;
+        const in2 = document.createElement("input");
+        in2.type = "number";
+        in2.className = "score-input";
+        in2.value = m.s2;
 
-      const syncScore = () => {
-        m.s1 = in1.value;
-        m.s2 = in2.value;
-        if (m.s1 !== "" && m.s2 !== "") {
-          const n1 = Number(m.s1);
-          const n2 = Number(m.s2);
-          if (n1 > n2) m.result = "p1";
-          else if (n2 > n1) m.result = "p2";
-          else m.result = state.config.allowDraw ? "draw" : null;
-        }
-        saveToStorage();
-        renderLeague();
-      };
+        const syncScore = () => {
+          m.s1 = in1.value;
+          m.s2 = in2.value;
+          if (m.s1 !== "" && m.s2 !== "") {
+            const n1 = Number(m.s1);
+            const n2 = Number(m.s2);
+            if (n1 > n2) m.result = "p1";
+            else if (n2 > n1) m.result = "p2";
+            else m.result = state.config.allowDraw ? "draw" : null;
+          }
+          saveToStorage();
+          renderStandingsMode();
+        };
 
-      in1.addEventListener("change", syncScore);
-      in2.addEventListener("change", syncScore);
+        in1.addEventListener("change", syncScore);
+        in2.addEventListener("change", syncScore);
 
-      scoreRow.append(m.p1, in1, " - ", in2, m.p2);
-      card.appendChild(scoreRow);
-    }
+        scoreRow.append(m.p1, in1, " - ", in2, m.p2);
+        card.appendChild(scoreRow);
+      }
 
-    const actions = document.createElement("div");
-    actions.className = "league-match-actions";
+      const actions = document.createElement("div");
+      actions.className = "league-match-actions";
 
-    const choices = [
-      { key: "p1", label: `${m.p1} 勝` },
-      { key: "p2", label: `${m.p2} 勝` },
-    ];
-    if (state.config.allowDraw) {
-      choices.push({ key: "draw", label: "引き分け" });
-    }
-    choices.push({ key: null, label: "未確定" });
+      const choices = [
+        { key: "p1", label: `${m.p1} 勝` },
+        { key: "p2", label: `${m.p2} 勝` },
+      ];
+      if (state.config.allowDraw) {
+        choices.push({ key: "draw", label: "引き分け" });
+      }
+      choices.push({ key: null, label: "未確定" });
 
-    choices.forEach((c) => {
-      const btn = document.createElement("button");
-      btn.className = "mini-btn" + (m.result === c.key ? " active" : "");
-      btn.textContent = c.label;
-      btn.addEventListener("click", () => {
-        m.result = c.key;
-        saveToStorage();
-        renderLeague();
+      choices.forEach((c) => {
+        const btn = document.createElement("button");
+        btn.className = "mini-btn" + (m.result === c.key ? " active" : "");
+        btn.textContent = c.label;
+        btn.addEventListener("click", () => {
+          m.result = c.key;
+          saveToStorage();
+          renderStandingsMode();
+        });
+        actions.appendChild(btn);
       });
-      actions.appendChild(btn);
-    });
 
-    card.appendChild(actions);
-    el.leagueMatchesList.appendChild(card);
+      card.appendChild(actions);
+    }
+
+    const memoInput = document.createElement("input");
+    memoInput.type = "text";
+    memoInput.className = "memo-input";
+    memoInput.placeholder = "メモ（デッキ・ステージ・開始時間など）";
+    memoInput.value = m.memo || "";
+    memoInput.addEventListener("change", () => {
+      m.memo = memoInput.value;
+      saveToStorage();
+    });
+    card.appendChild(memoInput);
+
+    el.matchesList.appendChild(card);
   });
 
-  renderStandings();
+  renderStandingsTable();
 }
 
-function renderStandings() {
+function computeStats(names, matches) {
   const stats = {};
-  state.entrants.forEach((name) => {
+  names.forEach((name) => {
     stats[name] = { name, played: 0, win: 0, draw: 0, loss: 0, gf: 0, ga: 0, pts: 0 };
   });
 
-  state.leagueMatches.forEach((m) => {
+  matches.forEach((m) => {
     if (!m.result) return;
     const a = stats[m.p1];
+    if (!a) return;
+
+    if (m.p2 === "BYE") {
+      a.played++;
+      a.win++;
+      a.pts += state.config.winPoints;
+      return;
+    }
+
     const b = stats[m.p2];
-    if (!a || !b) return;
+    if (!b) return;
 
     a.played++;
     b.played++;
@@ -456,6 +633,12 @@ function renderStandings() {
       b.pts += state.config.drawPoints;
     }
   });
+
+  return stats;
+}
+
+function renderStandingsTable() {
+  const stats = computeStats(state.entrants, state.standingsMatches);
 
   const sorted = Object.values(stats).sort((x, y) => {
     if (y.pts !== x.pts) return y.pts - x.pts;
