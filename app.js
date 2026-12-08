@@ -1,0 +1,499 @@
+const STORAGE_KEY = "universal_tournament_state_v1";
+
+let state = {
+  config: {
+    tournamentName: "",
+    gameName: "",
+    format: "tournament", // "tournament" | "league"
+    recordMode: "winner_only", // "winner_only" | "score"
+    allowDraw: false,
+    winPoints: 3,
+    drawPoints: 1,
+    lossPoints: 0,
+  },
+  entrants: [],
+  tournamentRounds: [],
+  leagueMatches: [],
+};
+
+// DOM要素
+const el = {
+  displayTournamentTitle: document.getElementById("displayTournamentTitle"),
+  displayGameTitle: document.getElementById("displayGameTitle"),
+  tournamentName: document.getElementById("tournamentName"),
+  gameName: document.getElementById("gameName"),
+  formatSelect: document.getElementById("formatSelect"),
+  recordModeSelect: document.getElementById("recordModeSelect"),
+  allowDrawSelect: document.getElementById("allowDrawSelect"),
+  leaguePointsConfig: document.getElementById("leaguePointsConfig"),
+  winPoints: document.getElementById("winPoints"),
+  drawPoints: document.getElementById("drawPoints"),
+  lossPoints: document.getElementById("lossPoints"),
+  participantsInput: document.getElementById("participantsInput"),
+  shuffleBtn: document.getElementById("shuffleBtn"),
+  generateBtn: document.getElementById("generateBtn"),
+  boardSection: document.getElementById("boardSection"),
+  boardTitle: document.getElementById("boardTitle"),
+  tournamentView: document.getElementById("tournamentView"),
+  leagueView: document.getElementById("leagueView"),
+  standingsBody: document.querySelector("#standingsTable tbody"),
+  leagueMatchesList: document.getElementById("leagueMatchesList"),
+  exportJsonBtn: document.getElementById("exportJsonBtn"),
+  importJsonInput: document.getElementById("importJsonInput"),
+  resetAllBtn: document.getElementById("resetAllBtn"),
+};
+
+// 初期化
+init();
+
+function init() {
+  loadFromStorage();
+  syncFormFromState();
+  bindEvents();
+  if (state.entrants.length >= 2) {
+    renderBoard();
+  }
+}
+
+function bindEvents() {
+  el.formatSelect.addEventListener("change", () => {
+    toggleLeagueConfig();
+  });
+
+  el.shuffleBtn.addEventListener("click", () => {
+    const list = parseParticipants(el.participantsInput.value);
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    el.participantsInput.value = list.join("\n");
+  });
+
+  el.generateBtn.addEventListener("click", () => {
+    const names = parseParticipants(el.participantsInput.value);
+    if (names.length < 2) {
+      alert("2名（または2チーム）以上入力してください。");
+      return;
+    }
+
+    readConfigFromForm();
+    state.entrants = names;
+
+    if (state.config.format === "tournament") {
+      state.tournamentRounds = buildTournament(names);
+      state.leagueMatches = [];
+    } else {
+      state.leagueMatches = buildLeague(names);
+      state.tournamentRounds = [];
+    }
+
+    saveToStorage();
+    renderBoard();
+  });
+
+  el.exportJsonBtn.addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${state.config.tournamentName || "tournament"}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  el.importJsonInput.addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        state = JSON.parse(reader.result);
+        syncFormFromState();
+        saveToStorage();
+        renderBoard();
+      } catch {
+        alert("JSONファイルの読み込みに失敗しました。");
+      }
+    };
+    reader.readAsText(file);
+  });
+
+  el.resetAllBtn.addEventListener("click", () => {
+    if (!confirm("保存データをすべて初期化しますか？")) return;
+    localStorage.removeItem(STORAGE_KEY);
+    location.reload();
+  });
+}
+
+function parseParticipants(text) {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function toggleLeagueConfig() {
+  const isLeague = el.formatSelect.value === "league";
+  el.leaguePointsConfig.classList.toggle("hidden", !isLeague);
+}
+
+function readConfigFromForm() {
+  state.config = {
+    tournamentName: el.tournamentName.value.trim() || "汎用対戦表メーカー",
+    gameName: el.gameName.value.trim() || "種目未設定",
+    format: el.formatSelect.value,
+    recordMode: el.recordModeSelect.value,
+    allowDraw: el.allowDrawSelect.value === "true",
+    winPoints: Number(el.winPoints.value) || 0,
+    drawPoints: Number(el.drawPoints.value) || 0,
+    lossPoints: Number(el.lossPoints.value) || 0,
+  };
+}
+
+function syncFormFromState() {
+  el.tournamentName.value = state.config.tournamentName;
+  el.gameName.value = state.config.gameName;
+  el.formatSelect.value = state.config.format;
+  el.recordModeSelect.value = state.config.recordMode;
+  el.allowDrawSelect.value = String(state.config.allowDraw);
+  el.winPoints.value = state.config.winPoints;
+  el.drawPoints.value = state.config.drawPoints;
+  el.lossPoints.value = state.config.lossPoints;
+  el.participantsInput.value = state.entrants.join("\n");
+  toggleLeagueConfig();
+  updateHeader();
+}
+
+function updateHeader() {
+  el.displayTournamentTitle.textContent = state.config.tournamentName || "汎用対戦表メーカー";
+  el.displayGameTitle.textContent = state.config.gameName
+    ? `ゲーム / 種目：${state.config.gameName}`
+    : "あらゆるゲームに対応したトーナメント・リーグ表";
+}
+
+// トーナメント生成
+function buildTournament(names) {
+  let size = 1;
+  while (size < names.length) size *= 2;
+
+  const slots = [...names];
+  while (slots.length < size) slots.push("BYE");
+
+  const rounds = [];
+  let current = [];
+
+  for (let i = 0; i < slots.length; i += 2) {
+    const p1 = slots[i];
+    const p2 = slots[i + 1];
+    let winner = null;
+    if (p1 === "BYE" && p2 !== "BYE") winner = p2;
+    if (p2 === "BYE" && p1 !== "BYE") winner = p1;
+
+    current.push({ p1, p2, s1: "", s2: "", winner });
+  }
+  rounds.push(current);
+
+  while (current.length > 1) {
+    const next = [];
+    for (let i = 0; i < current.length; i += 2) {
+      next.push({
+        p1: current[i].winner || "未定",
+        p2: current[i + 1].winner || "未定",
+        s1: "",
+        s2: "",
+        winner: null,
+      });
+    }
+    rounds.push(next);
+    current = next;
+  }
+
+  return rounds;
+}
+
+// リーグ戦生成（総当たり）
+function buildLeague(names) {
+  const matches = [];
+  let id = 1;
+  for (let i = 0; i < names.length; i++) {
+    for (let j = i + 1; j < names.length; j++) {
+      matches.push({
+        id: id++,
+        p1: names[i],
+        p2: names[j],
+        s1: "",
+        s2: "",
+        result: null, // "p1" | "p2" | "draw" | null
+      });
+    }
+  }
+  return matches;
+}
+
+function renderBoard() {
+  updateHeader();
+  el.boardSection.classList.remove("hidden");
+
+  if (state.config.format === "tournament") {
+    el.boardTitle.textContent = "トーナメント表";
+    el.tournamentView.classList.remove("hidden");
+    el.leagueView.classList.add("hidden");
+    renderTournament();
+  } else {
+    el.boardTitle.textContent = "リーグ戦（総当たり）";
+    el.tournamentView.classList.add("hidden");
+    el.leagueView.classList.remove("hidden");
+    renderLeague();
+  }
+}
+
+function renderTournament() {
+  el.tournamentView.innerHTML = "";
+  const isScoreMode = state.config.recordMode === "score";
+
+  state.tournamentRounds.forEach((matches, rIdx) => {
+    const col = document.createElement("div");
+    col.className = "round-col";
+
+    const h3 = document.createElement("h3");
+    h3.textContent = rIdx === state.tournamentRounds.length - 1 ? "決勝" : `${rIdx + 1}回戦`;
+    col.appendChild(h3);
+
+    matches.forEach((m, mIdx) => {
+      const card = document.createElement("div");
+      card.className = "match-card";
+
+      const meta = document.createElement("div");
+      meta.className = "match-meta";
+      meta.innerHTML = `<span>第${mIdx + 1}試合</span><span>${m.winner ? "終了" : "進行中"}</span>`;
+      card.appendChild(meta);
+
+      [
+        { key: "p1", scoreKey: "s1" },
+        { key: "p2", scoreKey: "s2" },
+      ].forEach((side) => {
+        const name = m[side.key];
+        const row = document.createElement("div");
+        row.className = "slot-row";
+        if (m.winner === name && name !== "BYE" && name !== "未定") {
+          row.classList.add("winner");
+        }
+
+        const label = document.createElement("span");
+        label.textContent = name;
+        row.appendChild(label);
+
+        if (isScoreMode && name !== "BYE" && name !== "未定") {
+          const input = document.createElement("input");
+          input.type = "number";
+          input.className = "score-input";
+          input.value = m[side.scoreKey];
+          input.addEventListener("click", (e) => e.stopPropagation());
+          input.addEventListener("change", () => {
+            m[side.scoreKey] = input.value;
+            const n1 = Number(m.s1);
+            const n2 = Number(m.s2);
+            if (m.s1 !== "" && m.s2 !== "" && n1 !== n2) {
+              setTournamentWinner(rIdx, mIdx, n1 > n2 ? m.p1 : m.p2);
+            } else {
+              saveToStorage();
+            }
+          });
+          row.appendChild(input);
+        }
+
+        row.addEventListener("click", () => {
+          if (name === "BYE" || name === "未定") return;
+          setTournamentWinner(rIdx, mIdx, name);
+        });
+
+        card.appendChild(row);
+      });
+
+      col.appendChild(card);
+    });
+
+    el.tournamentView.appendChild(col);
+  });
+}
+
+function setTournamentWinner(rIdx, mIdx, winnerName) {
+  const match = state.tournamentRounds[rIdx][mIdx];
+  match.winner = winnerName;
+
+  if (rIdx + 1 < state.tournamentRounds.length) {
+    const nextIdx = Math.floor(mIdx / 2);
+    const nextMatch = state.tournamentRounds[rIdx + 1][nextIdx];
+    if (mIdx % 2 === 0) {
+      nextMatch.p1 = winnerName;
+    } else {
+      nextMatch.p2 = winnerName;
+    }
+    nextMatch.winner = null;
+  }
+
+  saveToStorage();
+  renderTournament();
+}
+
+function renderLeague() {
+  const isScoreMode = state.config.recordMode === "score";
+  el.leagueMatchesList.innerHTML = "";
+
+  state.leagueMatches.forEach((m) => {
+    const card = document.createElement("div");
+    card.className = "league-match-card";
+
+    const title = document.createElement("div");
+    title.innerHTML = `<strong>Match ${m.id}:</strong> ${m.p1} vs ${m.p2}`;
+    card.appendChild(title);
+
+    if (isScoreMode) {
+      const scoreRow = document.createElement("div");
+      scoreRow.style.marginTop = "8px";
+      scoreRow.style.display = "flex";
+      scoreRow.style.alignItems = "center";
+      scoreRow.style.gap = "8px";
+
+      const in1 = document.createElement("input");
+      in1.type = "number";
+      in1.className = "score-input";
+      in1.value = m.s1;
+
+      const in2 = document.createElement("input");
+      in2.type = "number";
+      in2.className = "score-input";
+      in2.value = m.s2;
+
+      const syncScore = () => {
+        m.s1 = in1.value;
+        m.s2 = in2.value;
+        if (m.s1 !== "" && m.s2 !== "") {
+          const n1 = Number(m.s1);
+          const n2 = Number(m.s2);
+          if (n1 > n2) m.result = "p1";
+          else if (n2 > n1) m.result = "p2";
+          else m.result = state.config.allowDraw ? "draw" : null;
+        }
+        saveToStorage();
+        renderLeague();
+      };
+
+      in1.addEventListener("change", syncScore);
+      in2.addEventListener("change", syncScore);
+
+      scoreRow.append(m.p1, in1, " - ", in2, m.p2);
+      card.appendChild(scoreRow);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "league-match-actions";
+
+    const choices = [
+      { key: "p1", label: `${m.p1} 勝` },
+      { key: "p2", label: `${m.p2} 勝` },
+    ];
+    if (state.config.allowDraw) {
+      choices.push({ key: "draw", label: "引き分け" });
+    }
+    choices.push({ key: null, label: "未確定" });
+
+    choices.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.className = "mini-btn" + (m.result === c.key ? " active" : "");
+      btn.textContent = c.label;
+      btn.addEventListener("click", () => {
+        m.result = c.key;
+        saveToStorage();
+        renderLeague();
+      });
+      actions.appendChild(btn);
+    });
+
+    card.appendChild(actions);
+    el.leagueMatchesList.appendChild(card);
+  });
+
+  renderStandings();
+}
+
+function renderStandings() {
+  const stats = {};
+  state.entrants.forEach((name) => {
+    stats[name] = { name, played: 0, win: 0, draw: 0, loss: 0, gf: 0, ga: 0, pts: 0 };
+  });
+
+  state.leagueMatches.forEach((m) => {
+    if (!m.result) return;
+    const a = stats[m.p1];
+    const b = stats[m.p2];
+    if (!a || !b) return;
+
+    a.played++;
+    b.played++;
+
+    const s1 = Number(m.s1) || 0;
+    const s2 = Number(m.s2) || 0;
+    a.gf += s1;
+    a.ga += s2;
+    b.gf += s2;
+    b.ga += s1;
+
+    if (m.result === "p1") {
+      a.win++;
+      b.loss++;
+      a.pts += state.config.winPoints;
+      b.pts += state.config.lossPoints;
+    } else if (m.result === "p2") {
+      b.win++;
+      a.loss++;
+      b.pts += state.config.winPoints;
+      a.pts += state.config.lossPoints;
+    } else if (m.result === "draw") {
+      a.draw++;
+      b.draw++;
+      a.pts += state.config.drawPoints;
+      b.pts += state.config.drawPoints;
+    }
+  });
+
+  const sorted = Object.values(stats).sort((x, y) => {
+    if (y.pts !== x.pts) return y.pts - x.pts;
+    const diffY = y.gf - y.ga;
+    const diffX = x.gf - x.ga;
+    if (diffY !== diffX) return diffY - diffX;
+    return y.gf - x.gf;
+  });
+
+  el.standingsBody.innerHTML = "";
+  sorted.forEach((row, idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${idx + 1}</td>
+      <td>${row.name}</td>
+      <td>${row.played}</td>
+      <td>${row.win}</td>
+      <td>${row.draw}</td>
+      <td>${row.loss}</td>
+      <td>${row.gf}</td>
+      <td>${row.ga}</td>
+      <td>${row.gf - row.ga}</td>
+      <td><strong>${row.pts}</strong></td>
+    `;
+    el.standingsBody.appendChild(tr);
+  });
+}
+
+function saveToStorage() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function loadFromStorage() {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) return;
+  try {
+    state = JSON.parse(raw);
+  } catch {
+    // 無視
+  }
+}

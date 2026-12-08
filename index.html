@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>汎用対戦表メーカー</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <h1 id="displayTournamentTitle">汎用対戦表メーカー</h1>
+      <p id="displayGameTitle" class="subtitle">あらゆるゲームに対応したトーナメント・リーグ表</p>
+    </div>
+    <div class="header-actions">
+      <button id="exportJsonBtn" class="btn secondary">JSON保存</button>
+      <label class="btn secondary file-label">
+        JSON読込
+        <input type="file" id="importJsonInput" accept=".json" hidden />
+      </label>
+      <button id="resetAllBtn" class="btn danger">初期化</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 設定パネル -->
+    <section class="panel settings-panel">
+      <h2>1. 大会・ルール設定</h2>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>大会名</span>
+          <input type="text" id="tournamentName" placeholder="例：第1回 交流大会" />
+        </label>
+        <label class="field">
+          <span>ゲームタイトル / 種目</span>
+          <input type="text" id="gameName" placeholder="例：格ゲー / カード / フットサル" />
+        </label>
+      </div>
+
+      <div class="grid-3">
+        <label class="field">
+          <span>大会形式</span>
+          <select id="formatSelect">
+            <option value="tournament">トーナメント戦</option>
+            <option value="league">リーグ戦（総当たり）</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>勝敗の記録方式</span>
+          <select id="recordModeSelect">
+            <option value="winner_only">勝者クリックのみ</option>
+            <option value="score">スコア入力あり</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>引き分け（リーグ戦用）</span>
+          <select id="allowDrawSelect">
+            <option value="false">なし</option>
+            <option value="true">あり</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="leaguePointsConfig" class="grid-3 hidden">
+        <label class="field">
+          <span>勝ち点（勝利）</span>
+          <input type="number" id="winPoints" value="3" />
+        </label>
+        <label class="field">
+          <span>勝ち点（引き分け）</span>
+          <input type="number" id="drawPoints" value="1" />
+        </label>
+        <label class="field">
+          <span>勝ち点（敗北）</span>
+          <input type="number" id="lossPoints" value="0" />
+        </label>
+      </div>
+
+      <h2>2. 参加者・チーム登録（1行に1名/1チーム）</h2>
+      <textarea id="participantsInput" rows="6" placeholder="プレイヤーA&#10;プレイヤーB&#10;プレイヤーC&#10;プレイヤーD"></textarea>
+
+      <div class="button-row">
+        <button id="shuffleBtn" class="btn secondary">順番をシャッフル</button>
+        <button id="generateBtn" class="btn primary">対戦表を生成する</button>
+      </div>
+    </section>
+
+    <!-- 結果・対戦表表示エリア -->
+    <section id="boardSection" class="panel board-panel hidden">
+      <div class="board-header">
+        <h2 id="boardTitle">対戦表</h2>
+        <button onclick="window.print()" class="btn secondary">印刷 / PDF保存</button>
+      </div>
+
+      <!-- トーナメント表示用 -->
+      <div id="tournamentView" class="bracket-container hidden"></div>
+
+      <!-- リーグ戦表示用 -->
+      <div id="leagueView" class="league-container hidden">
+        <h3>順位表</h3>
+        <div class="table-wrap">
+          <table id="standingsTable">
+            <thead>
+              <tr>
+                <th>順位</th>
+                <th>参加者 / チーム</th>
+                <th>試合</th>
+                <th>勝</th>
+                <th>分</th>
+                <th>負</th>
+                <th>得点</th>
+                <th>失点</th>
+                <th>得失差</th>
+                <th>勝ち点</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <h3>対戦カード一覧</h3>
+        <div id="leagueMatchesList" class="league-matches"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
