@@ -1234,26 +1234,60 @@ function buildBracketSeedOrder(size) {
 
   
 
+// トーナメント枠（size = 2^n）に対して、同率シード分散＋上位BYE優先で配置する
 function arrangeSeededSlots(names, size, useSeedOrder) {
   const orderedNames = useSeedOrder
     ? parseParticipantsWithSeed(names.join("\n"))
     : [...names];
 
-  // シード順（0始まり）で並べる（足りない枠は後ろに配置＝上位シードがBYEを得やすい）
-  const seeded = [];
-  for (let i = 0; i < size; i++) {
-    seeded.push(orderedNames[i] || "BYE");
-  }
-
   if (!useSeedOrder) {
-    return seeded;
+    const plainSlots = [];
+    for (let i = 0; i < size; i++) {
+      plainSlots.push(orderedNames[i] || "BYE");
+    }
+    return plainSlots;
   }
 
-  const orderIndices = buildBracketSeedOrder(size);
-  const slots = new Array(size).fill("BYE");
-  for (let i = 0; i < size; i++) {
-    slots[orderIndices[i]] = seeded[i];
+  const placedCount = Math.min(orderedNames.length, size);
+  const byeCount = Math.max(0, size - placedCount);
+  const seedSlotIndices = buildBracketSeedOrder(size);
+  const slots = new Array(size).fill(null);
+
+  // 1. 上位シード（seedSlotIndices の先頭から順）の「対戦相手枠」を優先的に BYE にする
+  let byesAssigned = 0;
+  for (let i = 0; i < seedSlotIndices.length && byesAssigned < byeCount; i++) {
+    const seedSlot = seedSlotIndices[i];
+    const partnerSlot = seedSlot % 2 === 0 ? seedSlot + 1 : seedSlot - 1;
+    if (slots[partnerSlot] === null) {
+      slots[partnerSlot] = "BYE";
+      byesAssigned++;
+    }
   }
+
+  // まだ BYE が余っていれば、後ろの空き枠から BYE を入れる
+  for (let idx = size - 1; idx >= 0 && byesAssigned < byeCount; idx--) {
+    if (slots[idx] === null) {
+      slots[idx] = "BYE";
+      byesAssigned++;
+    }
+  }
+
+  // 2. シード順（同率シードは入力順）で、まだ空いている枠に順番に配置する
+  let nameIdx = 0;
+  for (let i = 0; i < seedSlotIndices.length && nameIdx < placedCount; i++) {
+    const targetSlot = seedSlotIndices[i];
+    if (slots[targetSlot] === null) {
+      slots[targetSlot] = orderedNames[nameIdx++];
+    }
+  }
+
+  // 残りの空き枠があれば残りの参加者または BYE で埋める
+  for (let idx = 0; idx < size; idx++) {
+    if (slots[idx] === null) {
+      slots[idx] = nameIdx < placedCount ? orderedNames[nameIdx++] : "BYE";
+    }
+  }
+
   return slots;
 }
 
