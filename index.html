@@ -49,6 +49,16 @@
 <option value="double_elim">ダブルエリミネーション</option>
           </select>
         </label>
+        <div id="doubleElimConfig" class="grid-2 hidden">
+        <label class="field" style="flex-direction: row; align-items: center; gap: 8px; margin-top: 8px;">
+          <input type="checkbox" id="enableBracketReset" checked />
+          <span>グランドファイナルでルーザーズ側勝利時にリセット戦を行う</span>
+        </label>
+        <div class="field">
+          <span>ルール説明</span>
+          <div class="hint-box">ウィナーズ側がGF1で勝てば即優勝。ルーザーズ側がGF1で勝つとリセット戦（GF2）が発生します。</div>
+        </div>
+      </div>
 
         <label class="field">
           <span>勝敗の記録方式</span>
@@ -94,12 +104,11 @@
       </div>
 
       <h2>2. 参加者・チーム登録（1行に1名/1チーム）</h2>
-      <textarea id="participantsInput" rows="6" placeholder="プレイヤーA&#10;プレイヤーB&#10;プレイヤーC&#10;プレイヤーD"></textarea>
-
-      <div class="button-row">
-        <button id="shuffleBtn" class="btn secondary">順番をシャッフル</button>
-        <button id="generateBtn" class="btn primary">対戦表を生成する</button>
-      </div>
+      <label class="field" style="margin-bottom: 8px; flex-direction: row; align-items: center; gap: 8px;">
+        <input type="checkbox" id="useSeedOrder" checked />
+        <span>シード順を初期配置に反映する（上から順、または `1: 名前` 形式で指定可能）</span>
+      </label>
+      <textarea id="participantsInput" rows="6" placeholder="1: プレイヤーA&#10;2: プレイヤーB&#10;プレイヤーC&#10;プレイヤーD"></textarea>
     </section>
 
     <!-- 結果・対戦表表示エリア -->

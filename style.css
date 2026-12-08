@@ -373,3 +373,13 @@ td:nth-child(2) {
   background: #e2e8f0;
   color: #334155;
 }
+.gf-reset-card {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.gf-status-note {
+  font-size: 12px;
+  color: #475569;
+  margin-bottom: 8px;
+}

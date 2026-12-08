@@ -12,6 +12,7 @@ const STORAGE_KEY = "universal_tournament_state_v2";
     lossPoints: 0,
     swissRoundsCount: 3,
     useSeedOrder: true, // ← ここを追加
+    enableBracketReset: true, // ← ここを追加
   },
   entrants: [],
   tournamentRounds: [],
@@ -49,6 +50,8 @@ const el = {
   importJsonInput: document.getElementById("importJsonInput"),
   resetAllBtn: document.getElementById("resetAllBtn"),
   useSeedOrder: document.getElementById("useSeedOrder"), // ← ここを追加
+enableBracketReset: document.getElementById("enableBracketReset"), // ← 追加
+  doubleElimConfig: document.getElementById("doubleElimConfig"), // ← 追加
 };
 
 init();
@@ -115,6 +118,7 @@ function bindEvents() {
       state.standingsMatches = [];
       state.swissCurrentRound = 0;
       state.doubleElim = null;
+    
     }
     saveToStorage();
     renderBoard();
@@ -205,6 +209,9 @@ function toggleFormatOptions() {
   const usesStandings = fmt === "league" || fmt === "swiss";
   el.pointsConfig.classList.toggle("hidden", !usesStandings);
   el.swissRoundsConfig.classList.toggle("hidden", fmt !== "swiss");
+  if (el.doubleElimConfig) {
+    el.doubleElimConfig.classList.toggle("hidden", fmt !== "double_elim"); // ← 追加
+  }
 }
 
 function readConfigFromForm() {
@@ -219,6 +226,7 @@ function readConfigFromForm() {
     lossPoints: Number(el.lossPoints.value) || 0,
     swissRoundsCount: Math.max(1, Number(el.swissRoundsCount.value) || 3),
     useSeedOrder: Boolean(el.useSeedOrder && el.useSeedOrder.checked), // ← ここを追加
+    enableBracketReset: Boolean(el.enableBracketReset ? el.enableBracketReset.checked : true), // ← 追加
   };
 }
 
@@ -235,6 +243,9 @@ function syncFormFromState() {
   el.participantsInput.value = state.entrants.join("\n");
   if (el.useSeedOrder) {
     el.useSeedOrder.checked = state.config.useSeedOrder !== false; // ← ここを追加
+    if (el.enableBracketReset) {
+    el.enableBracketReset.checked = state.config.enableBracketReset !== false; // ← 追加
+  }
   }
   toggleFormatOptions();
   updateHeader();
@@ -788,7 +799,16 @@ function buildDoubleElimination(names) {
     s2: "",
     winner: null,
     memo: "",
+    resetMatch: {
+      p1: "未定",
+      p2: "未定",
+      s1: "",
+      s2: "",
+      winner: null,
+      memo: "",
+    },
   };
+  
 
   return { winners, losers, grandFinal };
 }
@@ -835,19 +855,7 @@ function renderDoubleElimination() {
   });
   container.appendChild(lRow);
 
-  const gfTitle = document.createElement("h3");
-  gfTitle.className = "de-section-title gf";
-  gfTitle.textContent = "グランドファイナル（総合決勝）";
-  container.appendChild(gfTitle);
-
-  const gfRow = document.createElement("div");
-  gfRow.className = "de-rounds-row";
-  gfRow.appendChild(
-    createDeRoundColumn("Grand Final", [de.grandFinal], (_mIdx, sideKey) =>
-      handleGfSelect(sideKey)
-    )
-  );
-  container.appendChild(gfRow);
+  renderGrandFinalSection(container, de.grandFinal);
 }
 
 function createDeRoundColumn(titleText, matches, onSelectSide) {
@@ -954,11 +962,78 @@ function handleDeSelect(bracketType, rIdx, mIdx, sideKey) {
   renderDoubleElimination();
 }
 
+// --- グランドファイナル＆リセット戦 ---
+function renderGrandFinalSection(container, gf) {
+  const gfTitle = document.createElement("h3");
+  gfTitle.className = "de-section-title gf";
+  gfTitle.textContent = "グランドファイナル（総合決勝）";
+  container.appendChild(gfTitle);
+
+  const note = document.createElement("div");
+  note.className = "gf-status-note";
+  const allowReset = state.config.enableBracketReset !== false;
+
+  if (!gf.winner) {
+    note.textContent = "GF1：ウィナーズ側勝利で優勝決定。ルーザーズ側勝利でリセット戦へ進みます。";
+  } else if (gf.winner === gf.p1) {
+    note.textContent = `優勝：${gf.winner}（ウィナーズ側がGF1で勝利）`;
+  } else if (allowReset) {
+    note.textContent = `GF1はルーザーズ側（${gf.winner}）が勝利！リセット戦（GF2）で最終決着をつけます。`;
+  } else {
+    note.textContent = `優勝：${gf.winner}（リセット戦なし設定のためGF1で決定）`;
+  }
+  container.appendChild(note);
+
+  const gfRow = document.createElement("div");
+  gfRow.className = "de-rounds-row";
+
+  gfRow.appendChild(
+    createDeRoundColumn("Grand Final (GF1)", [gf], (_mIdx, sideKey) =>
+      handleGfSelect(sideKey)
+    )
+  );
+
+  if (allowReset && gf.winner && gf.winner === gf.p2 && gf.resetMatch) {
+    gfRow.appendChild(
+      createDeRoundColumn("Bracket Reset (GF2)", [gf.resetMatch], (_mIdx, sideKey) =>
+        handleGfResetSelect(sideKey)
+      )
+    );
+  }
+
+  container.appendChild(gfRow);
+}
+
 function handleGfSelect(sideKey) {
   const gf = state.doubleElim.grandFinal;
   const winnerName = gf[sideKey];
   if (!winnerName || winnerName === "未定" || winnerName === "BYE") return;
+
   gf.winner = winnerName;
+
+  if (gf.resetMatch) {
+    if (sideKey === "p2" && (state.config.enableBracketReset !== false)) {
+      gf.resetMatch.p1 = gf.p1;
+      gf.resetMatch.p2 = gf.p2;
+      gf.resetMatch.winner = null;
+    } else {
+      gf.resetMatch.p1 = "未定";
+      gf.resetMatch.p2 = "未定";
+      gf.resetMatch.winner = null;
+    }
+  }
+
+  saveToStorage();
+  renderDoubleElimination();
+}
+
+function handleGfResetSelect(sideKey) {
+  const gf = state.doubleElim.grandFinal;
+  if (!gf.resetMatch) return;
+  const winnerName = gf.resetMatch[sideKey];
+  if (!winnerName || winnerName === "未定" || winnerName === "BYE") return;
+
+  gf.resetMatch.winner = winnerName;
   saveToStorage();
   renderDoubleElimination();
 }
