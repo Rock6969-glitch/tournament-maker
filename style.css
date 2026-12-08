@@ -383,3 +383,80 @@ td:nth-child(2) {
   color: #475569;
   margin-bottom: 8px;
 }
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* 印刷時に不要な操作系・入力フォームを隠す */
+  button,
+  input,
+  select,
+  textarea,
+  .controls,
+  .config-panel,
+  .no-print {
+    display: none !important;
+  }
+
+  /* 対戦表エリアを紙面いっぱいに広げる */
+  #boardSection,
+  .board-section {
+    display: block !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+
+  /* ラウンド列を横並びにして収束感を出す */
+  #tournamentView,
+  .tournament-view {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: stretch !important;
+    justify-content: space-between !important;
+    gap: 16px !important;
+    overflow: visible !important;
+  }
+
+  .round-col {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-around !important;
+    break-inside: avoid;
+  }
+
+  .round-col h3 {
+    text-align: center !important;
+    font-size: 12px !important;
+    margin: 0 0 8px 0 !important;
+    border-bottom: 1px solid #ccc !important;
+    padding-bottom: 4px !important;
+  }
+
+  .match-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1px solid #333 !important;
+    box-shadow: none !important;
+    padding: 6px 8px !important;
+    margin: 4px 0 !important;
+    font-size: 11px !important;
+  }
+
+  .slot-row.winner {
+    font-weight: bold !important;
+    background: #eef6ee !important;
+  }
+}
