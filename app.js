@@ -259,43 +259,61 @@ function updateHeader() {
 }
 
 // トーナメント生成
-function buildTournament(names) {
-  let size = 1;
-  while (size < names.length) size *= 2;
+// トーナメント枠（size = 2^n）に対して、同率シード分散＋上位BYE優先で配置する
+function arrangeSeededSlots(names, size, useSeedOrder) {
+  const orderedNames = useSeedOrder
+    ? parseParticipantsWithSeed(names.join("\n"))
+    : [...names];
 
-  const slots = arrangeSeededSlots(names, size, state.config.useSeedOrder !== false);
-
-  const rounds = [];
-  let current = [];
-
-  for (let i = 0; i < slots.length; i += 2) {
-    const p1 = slots[i];
-    const p2 = slots[i + 1];
-    let winner = null;
-    if (p1 === "BYE" && p2 !== "BYE") winner = p2;
-    if (p2 === "BYE" && p1 !== "BYE") winner = p1;
-
-    current.push({ p1, p2, s1: "", s2: "", winner, memo: "" });
-  }
-  rounds.push(current);
-
-  while (current.length > 1) {
-    const next = [];
-    for (let i = 0; i < current.length; i += 2) {
-      next.push({
-        p1: current[i].winner || "未定",
-        p2: current[i + 1].winner || "未定",
-        s1: "",
-        s2: "",
-        winner: null,
-        memo: "",
-      });
+  if (!useSeedOrder) {
+    const plainSlots = [];
+    for (let i = 0; i < size; i++) {
+      plainSlots.push(orderedNames[i] || "BYE");
     }
-    rounds.push(next);
-    current = next;
+    return plainSlots;
   }
 
-  return rounds;
+  const placedCount = Math.min(orderedNames.length, size);
+  const byeCount = Math.max(0, size - placedCount);
+  const seedSlotIndices = buildBracketSeedOrder(size);
+  const slots = new Array(size).fill(null);
+
+  // 1. 上位シード（seedSlotIndices の先頭から順）の「対戦相手枠」を優先的に BYE にする
+  let byesAssigned = 0;
+  for (let i = 0; i < seedSlotIndices.length && byesAssigned < byeCount; i++) {
+    const seedSlot = seedSlotIndices[i];
+    const partnerSlot = seedSlot % 2 === 0 ? seedSlot + 1 : seedSlot - 1;
+    if (slots[partnerSlot] === null && !seedSlotIndices.slice(0, placedCount).includes(partnerSlot)) {
+      slots[partnerSlot] = "BYE";
+      byesAssigned++;
+    }
+  }
+
+  // まだ BYE が余っていれば、空き枠の後ろの方から BYE を入れる
+  for (let idx = size - 1; idx >= 0 && byesAssigned < byeCount; idx--) {
+    if (slots[idx] === null) {
+      slots[idx] = "BYE";
+      byesAssigned++;
+    }
+  }
+
+  // 2. シード順（同率シードは入力順）で、まだ空いている枠に順番に配置する
+  let nameIdx = 0;
+  for (let i = 0; i < seedSlotIndices.length && nameIdx < placedCount; i++) {
+    const targetSlot = seedSlotIndices[i];
+    if (slots[targetSlot] === null) {
+      slots[targetSlot] = orderedNames[nameIdx++];
+    }
+  }
+
+  // 万が一あふれた空き枠があれば残りの参加者または BYE で埋める
+  for (let idx = 0; idx < size; idx++) {
+    if (slots[idx] === null) {
+      slots[idx] = nameIdx < placedCount ? orderedNames[nameIdx++] : "BYE";
+    }
+  }
+
+  return slots;
 }
 
 // リーグ戦生成（総当たり）
@@ -1038,6 +1056,7 @@ function handleGfResetSelect(sideKey) {
   renderDoubleElimination();
 }
 // --- シード解析・初期配置 ---
+// --- シード解析・同率対応・上位BYE優先配置 ---
 function parseParticipantsWithSeed(text) {
   const lines = text
     .split("\n")
@@ -1045,6 +1064,7 @@ function parseParticipantsWithSeed(text) {
     .filter(Boolean);
 
   const parsed = lines.map((line, index) => {
+    // 行頭の "1: 名前" / "1：名前" / "1. 名前" / "1 名前" を検出
     const match = line.match(/^(\d+)\s*[:：.\s]\s*(.+)$/);
     if (match) {
       return {
@@ -1060,19 +1080,91 @@ function parseParticipantsWithSeed(text) {
     };
   });
 
+  // シード番号が小さい順（同率シードは入力順を維持）、シードなしは後ろに並べる
   parsed.sort((a, b) => {
     if (a.explicitSeed !== null && b.explicitSeed !== null) {
       if (a.explicitSeed !== b.explicitSeed) return a.explicitSeed - b.explicitSeed;
-    } else if (a.explicitSeed !== null) {
-      return -1;
-    } else if (b.explicitSeed !== null) {
-      return 1;
+      return a.orderIndex - b.orderIndex;
     }
+    if (a.explicitSeed !== null) return -1;
+    if (b.explicitSeed !== null) return 1;
     return a.orderIndex - b.orderIndex;
   });
 
   return parsed.map((item) => item.name);
 }
+
+// トーナメント枠（size = 2^n）に対して、同率シード分散＋上位BYE優先で配置する
+function arrangeSeededSlots(names, size, useSeedOrder) {
+  const orderedNames = useSeedOrder
+    ? parseParticipantsWithSeed(names.join("\n"))
+    : [...names];
+
+  if (!useSeedOrder) {
+    const plainSlots = [];
+    for (let i = 0; i < size; i++) {
+      plainSlots.push(orderedNames[i] || "BYE");
+    }
+    return plainSlots;
+  }
+
+  // 1. ブラケット上のシード優先枠順（上下・左右に分散するインデックス順）を取得
+  const seedSlotIndices = buildBracketSeedOrder(size);
+
+  // 2. 参加者を上位から順番に分散枠へ配置
+  const slots = new Array(size).fill(null);
+  const placedCount = Math.min(orderedNames.length, size);
+
+  for (let i = 0; i < placedCount; i++) {
+    slots[seedSlotIndices[i]] = orderedNames[i];
+  }
+
+  // 3. 空き枠に BYE を入れる
+  //    上位シード（seedSlotIndices の前半）の「対戦相手枠（ペアの相方）」から優先的に BYE にすると、
+  //    上位シードが1回戦を不戦勝（BYE）で突破しやすくなる
+  const byeCount = size - placedCount;
+  let byesAssigned = 0;
+
+  for (let i = 0; i < seedSlotIndices.length && byesAssigned < byeCount; i++) {
+    const playerSlot = seedSlotIndices[i];
+    const partnerSlot = playerSlot % 2 === 0 ? playerSlot + 1 : playerSlot - 1;
+    if (slots[partnerSlot] === null) {
+      slots[partnerSlot] = "BYE";
+      byesAssigned++;
+    }
+  }
+
+  // 残りの空き枠も BYE で埋める
+  for (let idx = 0; idx < size; idx++) {
+    if (slots[idx] === null) {
+      slots[idx] = "BYE";
+    }
+  }
+
+  return slots;
+}
+
+// 2の累乗サイズ（4, 8, 16...）に対し、上位シード同士が早期に当たらない枠順を作る
+function buildBracketSeedOrder(size) {
+  if (size <= 1) return [0];
+  let order = [0, 1];
+  let currentSize = 2;
+
+  while (currentSize < size) {
+    const nextSize = currentSize * 2;
+    const nextOrder = [];
+    for (let i = 0; i < order.length; i++) {
+      nextOrder.push(order[i]);
+      nextOrder.push(nextSize - 1 - order[i]);
+    }
+    order = nextOrder;
+    currentSize = nextSize;
+  }
+
+  return order;
+}
+
+  
 
 function arrangeSeededSlots(names, size, useSeedOrder) {
   const orderedNames = useSeedOrder
